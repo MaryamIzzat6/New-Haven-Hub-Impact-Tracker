@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>New Haven Hub Tracker</title>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="apple-mobile-web-app-title" content="Hub Tracker"/>
+<meta name="theme-color" content="#1e3a8a"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>*{box-sizing:border-box;margin:0;padding:0;}body{font-family:'Inter',system-ui,sans-serif;background:#f0f7ff;color:#0f172a;}select,input,textarea{font-family:inherit;}</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const{useState,useEffect,useRef}=React;
+const INIT_MEMBERS=["Avery Lane","Robin Dale","Kim Ellis","Sam Finch","Drew Reed","Jo Park","Nico Hart","Bea Ray"];
+const INIT_LEADERSHIP=["Curator","Vice Curator","Impact Officer"].map((role,i)=>({role,name:INIT_MEMBERS[i]}));
+const themes=[
+  [
+    "shred",
+    "Shred the Debt",
+    "💳",
+    "#1e3a8a",
+    "Draft a fundraiser invitation",
+    "Prepare event flyers",
+    "Confirm volunteer shifts"
+  ],
+  [
+    "afghan",
+    "Empowering Afghan Girls",
+    "👩‍🏫",
+    "#0369a1",
+    "Plan a mentoring session",
+    "Select learning materials",
+    "Prepare discussion questions"
+  ],
+  [
+    "warmth",
+    "The Warmth Project",
+    "🧥",
+    "#0284c7",
+    "Confirm drop-off sites",
+    "Print collection labels",
+    "Sort coats by size"
+  ],
+  [
+    "youth",
+    "Youth Political Advocacy",
+    "🗳️",
+    "#1d4ed8",
+    "Draft a youth forum agenda",
+    "Invite student speakers",
+    "Reserve a meeting room"
+  ],
+  [
+    "oral",
+    "Oral Health Initiative",
+    "🦷",
+    "#0ea5e9",
+    "Prepare outreach flyers",
+    "Count donated toothbrushes",
+    "Assemble hygiene kits"
+  ],
+  [
+    "narcan",
+    "Narcan Community Training",
+    "💊",
+    "#075985",
+    "Reserve a training room",
+    "Confirm the instructor",
+    "Prepare registration forms"
+  ],
+  [
+    "misc",
+    "Miscellaneous",
+    "📌",
+    "#6b7280",
+    "Organize shared files",
+    "Review the calendar",
+    "Compile project updates"
+  ],
+  [
+    "leadership",
+    "Leadership Tasks",
+    "🎯",
+    "#7c3aed",
+    "Draft meeting agenda",
+    "Prepare welcome packets",
+    "Schedule orientation"
+  ]
+];
+const INIT_PROJECTS=themes.map(([id,name,emoji,color],i)=>({id,name,emoji,color,status:"active",members:[0,1,2,3].map(j=>INIT_MEMBERS[(i+j)%8])}));
+function sampleDay(offset,iso=false){
+ const d=new Date();d.setDate(d.getDate()+offset);
+ return iso?d.toLocaleDateString("sv-SE"):d.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"});
+}
+const INIT_TASKS=Object.fromEntries(INIT_PROJECTS.map((p,i)=>[p.id,themes[i].slice(4).map((text,j)=>{
+ const done=j<1+i%3;
+ return {id:10*i+j+1,text,description:"",assignee:p.members[j],priority:["high","medium","low"][j],done,dueDate:sampleDay(done?-i-j-1:i+j,true),completedDate:done?sampleDay(-i-j-1):""};
+})]));
+const DEMO_LOGS=INIT_PROJECTS.flatMap((p,i)=>INIT_TASKS[p.id].filter(t=>t.done).map(t=>({id:t.id,taskId:t.id,name:t.assignee,project:p.id,hours:String(1+i%4/2),activity:["Meeting","Research","Outreach","Event Planning"][i%4],note:t.text,date:t.completedDate})));
+const migrateProjects=projects=>projects;
+const migrateKeyed=obj=>obj;
+
+const ACTIVITY_TYPES=["Meeting","Research","Design","Outreach","Event Planning","Admin","Other"];
+const MCOLORS=["#2563eb","#7c3aed","#059669","#db2777","#d97706","#0891b2","#dc2626","#65a30d","#9333ea","#0284c7","#c2410c","#15803d","#a21caf","#b45309","#1d4ed8"];
+const ini=(name)=>name.slice(0,2).toUpperCase();
+const PRIORITY={high:{label:"🔴 High"},medium:{label:"🟡 Medium"},low:{label:"🟢 Low"}};
+const today=()=>new Date().toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"});
+const STORE_KEY="impact_portfolio_demo_v2";
+
+function load(){try{const d=localStorage.getItem(STORE_KEY);return d?JSON.parse(d):null;}catch(e){return null;}}
+function save(data){try{localStorage.setItem(STORE_KEY,JSON.stringify(data));}catch(e){}}
+const emptyByProj=()=>({shred:[],afghan:[],warmth:[],youth:[],oral:[],narcan:[],misc:[],leadership:[]});
+const emptyTextByProj=()=>({shred:"",afghan:"",warmth:"",youth:"",oral:"",narcan:"",misc:"",leadership:""});
+function App(){
+  const saved=load();
+  const[page,setPage]=useState("overview");
+  const[projects,setProjects]=useState(migrateProjects(saved?.projects)||INIT_PROJECTS);
+  const[members,setMembers]=useState(saved?.members||INIT_MEMBERS);
+  const mc=(name)=>MCOLORS[members.indexOf(name)%MCOLORS.length]||"#6b7280";
+  const[leadership,setLeadership]=useState(saved?.leadership||INIT_LEADERSHIP);
+  const[editingLeadership,setEditingLeadership]=useState(false);
+  const[leadershipDraft,setLeadershipDraft]=useState(null);
+  const[tasks,setTasks]=useState(migrateKeyed(saved?.tasks,[])||INIT_TASKS);
+  const[logs,setLogs]=useState(saved?.logs||DEMO_LOGS);
+  const[updates,setUpdates]=useState(saved?.updates||{shred:[],afghan:[],warmth:[],youth:[],oral:[],narcan:[],misc:[],leadership:[]});
+  const[impactNotes,setImpactNotes]=useState(saved?.impactNotes||{shred:"",afghan:"",warmth:"",youth:"",oral:"",narcan:"",misc:"",leadership:""});
+  const[monthlySummary,setMonthlySummary]=useState(saved?.monthlySummary||{shred:"",afghan:"",warmth:"",youth:"",oral:"",narcan:"",misc:"",leadership:""});
+  const[announcement,setAnnouncement]=useState(saved?.announcement||"Try logging volunteer hours or completing a task. Project names are real. People and activity records are fictional and changes stay in this browser.");
+  const[announcementInput,setAnnouncementInput]=useState("");
+  const[editingAnnouncement,setEditingAnnouncement]=useState(false);
+  const[selectedProject,setSelectedProject]=useState("shred");
+  const[projTab,setProjTab]=useState("tasks");
+  const[filterMember,setFilterMember]=useState("all");
+  const[globalMember,setGlobalMember]=useState("all");
+  const[addingHubMember,setAddingHubMember]=useState(false);
+  const[newMemberInput,setNewMemberInput]=useState("");
+  function addNewHubMember(){
+    const name=newMemberInput.trim();
+    if(!name)return;
+    if(members.some(m=>m.toLowerCase()===name.toLowerCase())){toast("That member already exists");return;}
+    setMembers(prev=>[...prev,name]);
+    setNewMemberInput("");setAddingHubMember(false);
+    toast(`✓ ${name} added to the hub!`);
+  }
+  function removeHubMember(name){
+    if(!window.confirm(`Remove ${name} from the hub roster? Their past hours and completed tasks stay on record, but they won't be selectable for new entries.`))return;
+    setMembers(prev=>prev.filter(m=>m!==name));
+    setProjects(prev=>prev.map(p=>({...p,members:p.members.filter(m=>m!==name)})));
+    toast(`${name} removed`);
+  }
+  const[form,setForm]=useState({name:"",project:"",hours:"",activity:"",note:""});
+  const[newTask,setNewTask]=useState({text:"",description:"",assignee:"",priority:"medium",dueDate:""});
+  const[addingTask,setAddingTask]=useState(false);
+  const[addingMember,setAddingMember]=useState(false);
+  const[newMemberName,setNewMemberName]=useState("");
+  const[newUpdate,setNewUpdate]=useState({author:"",text:""});
+  const[addingUpdate,setAddingUpdate]=useState(false);
+  const[confirmDelete,setConfirmDelete]=useState(null);
+  const[confirmClear,setConfirmClear]=useState(false);
+  const[toasted,setToasted]=useState("");
+  const[completingTask,setCompletingTask]=useState(null);
+  const[completeForm,setCompleteForm]=useState({name:"",hours:"",activity:"",note:""});
+  const[yearLabel,setYearLabel]=useState(saved?.yearLabel||"2026–2027");
+  const[archives,setArchives]=useState(saved?.archives||[]);
+  const[confirmNewYear,setConfirmNewYear]=useState(false);
+  const[newYearLabelInput,setNewYearLabelInput]=useState("");
+  const[searchQuery,setSearchQuery]=useState("");
+  const[myTasksMember,setMyTasksMember]=useState("");
+  const[viewingArchive,setViewingArchive]=useState(null);
+  function addLogEntry(entry){
+      setLogs(prev=>[{...entry,id:Date.now()},...prev]);
+  }
+  function deleteLogEntry(log){
+    if(!window.confirm(`Delete this ${log.hours}h entry for ${log.name}?`))return;
+      setLogs(prev=>prev.filter(l=>l!==log));
+    toast("Entry deleted");
+  }
+  useEffect(()=>{
+    if(viewingArchive)return;
+    const data={projects,tasks,logs,updates,impactNotes,monthlySummary,announcement,yearLabel,archives,leadership,members};
+    save(data);
+  },[projects,tasks,logs,members,updates,impactNotes,monthlySummary,announcement,yearLabel,archives,leadership,viewingArchive]);
+
+  const liveBackupRef=useRef(null);
+  function viewArchive(idx){
+    const a=archives[idx];
+    liveBackupRef.current={projects,tasks,logs,updates,impactNotes,monthlySummary,announcement,yearLabel,leadership,members};
+    setViewingArchive(a);
+    setProjects(a.projects);setTasks(a.tasks);setLogs(a.logs);setUpdates(a.updates);
+    setImpactNotes(a.impactNotes);setMonthlySummary(a.monthlySummary);setAnnouncement(a.announcement||"");
+    if(a.leadership)setLeadership(a.leadership);
+    if(a.members)setMembers(a.members);
+    setYearLabel(a.label);
+    setPage("overview");
+  }
+  function exitViewingArchive(){
+    const b=liveBackupRef.current;
+    if(b){
+      setProjects(b.projects);setTasks(b.tasks);setLogs(b.logs);setUpdates(b.updates);
+      setImpactNotes(b.impactNotes);setMonthlySummary(b.monthlySummary);setAnnouncement(b.announcement||"");
+      setYearLabel(b.yearLabel);setLeadership(b.leadership);setMembers(b.members||INIT_MEMBERS);
+    }
+    setViewingArchive(null);
+    liveBackupRef.current=null;
+    if(!b){
+      const d=load();
+      if(d){
+        setProjects(migrateProjects(d.projects)||INIT_PROJECTS);setTasks(migrateKeyed(d.tasks,[])||INIT_TASKS);setLogs(d.logs||[]);
+        setUpdates(migrateKeyed(d.updates,[])||emptyByProj());setImpactNotes(migrateKeyed(d.impactNotes,"")||emptyTextByProj());
+        setMonthlySummary(d.monthlySummary||emptyTextByProj());setAnnouncement(d.announcement||"");
+        setYearLabel(d.yearLabel||"2026–2027");setArchives(d.archives||[]);setLeadership(d.leadership||INIT_LEADERSHIP);setMembers(d.members||INIT_MEMBERS);
+      }
+    }
+  }
+
+  function toast(msg){setToasted(msg);setTimeout(()=>setToasted(""),2500);}
+  const proj=projects.find(p=>p.id===selectedProject);
+  const projTasks=(tasks[selectedProject]||[]).filter(t=>filterMember==="all"||t.assignee===filterMember);
+  const projLogs=logs.filter(l=>l.project===selectedProject);
+  const myProjects=form.name?projects.filter(p=>p.members.includes(form.name)):projects;
+  const activeProjects=projects.filter(p=>p.status==="active");
+  const archivedProjects=projects.filter(p=>p.status==="archived");
+  const memberStats=members.map(m=>({name:m,hours:logs.filter(l=>l.name===m).reduce((s,l)=>s+parseFloat(l.hours||0),0),entries:logs.filter(l=>l.name===m).length,projects:[...new Set(logs.filter(l=>l.name===m).map(l=>l.project))]})).filter(m=>m.entries>0).sort((a,b)=>a.name.localeCompare(b.name));
+  const maxMemberHours=Math.max(1,...memberStats.map(m=>m.hours));
+
+  function submitLog(){if(!form.name||!form.project||!form.hours||!form.activity)return;addLogEntry({...form,date:today()});setForm(f=>({...f,project:"",hours:"",activity:"",note:""}));toast("✓ Logged!");}
+  function toggleTask(pid,tid){setTasks(prev=>({...prev,[pid]:prev[pid].map(t=>{if(t.id!==tid)return t;const done=!t.done;return{...t,done,completedDate:done?today():""};})}));}
+  function openCompleteTask(pid,tid,text,assignee){setCompletingTask({pid,tid,text});setCompleteForm({name:assignee||"",hours:"",activity:"",note:""});}
+  function submitCompleteTask(){
+    if(!completeForm.name||!completeForm.hours||!completeForm.activity)return;
+    const{pid,tid}=completingTask;
+    setTasks(prev=>({...prev,[pid]:prev[pid].map(t=>t.id===tid?{...t,done:true,completedDate:today()}:t)}));
+    addLogEntry({name:completeForm.name,project:pid,hours:completeForm.hours,activity:completeForm.activity,note:completeForm.note,date:today(),taskId:tid});
+    setCompletingTask(null);setCompleteForm({name:"",hours:"",activity:"",note:""});
+    toast("✓ Task completed & hours logged!");
+  }
+  function addTask(pid){if(!newTask.text)return;setTasks(prev=>({...prev,[pid]:[...prev[pid],{id:Date.now(),text:newTask.text,description:newTask.description,assignee:newTask.assignee,priority:newTask.priority||"medium",dueDate:newTask.dueDate||"",done:false,completedDate:""}]}));setNewTask({text:"",description:"",assignee:"",priority:"medium",dueDate:""});setAddingTask(false);toast("Task added!");}
+  function deleteTask(pid,tid){
+    setTasks(prev=>({...prev,[pid]:prev[pid].filter(t=>t.id!==tid)}));
+    setConfirmDelete(null);
+    const linkedLogs=logs.filter(l=>l.taskId===tid&&l.project===pid);
+    if(linkedLogs.length){
+        setLogs(prev=>prev.filter(l=>!(l.taskId===tid&&l.project===pid)));
+      toast(`Deleted (removed ${linkedLogs.length} linked hour${linkedLogs.length!==1?"s":""} entry)`);
+    }else{
+      toast("Deleted");
+    }
+  }
+  function addMemberToProject(pid){const name=newMemberName.trim();if(!name)return;setProjects(prev=>prev.map(p=>p.id===pid&&!p.members.includes(name)?{...p,members:[...p.members,name]}:p));setNewMemberName("");setAddingMember(false);toast(name+" added!");}
+  function addUpdate(pid){if(!newUpdate.text||!newUpdate.author)return;setUpdates(prev=>({...prev,[pid]:[{id:Date.now(),author:newUpdate.author,text:newUpdate.text,date:today()},...prev[pid]]}));setNewUpdate({author:"",text:""});setAddingUpdate(false);toast("Posted!");}
+  function archiveProject(pid){setProjects(prev=>prev.map(p=>p.id===pid?{...p,status:p.status==="archived"?"active":"archived"}:p));}
+  function clearAllData(){setProjects(INIT_PROJECTS);setTasks(INIT_TASKS);setLogs([]);setUpdates(emptyByProj());setImpactNotes(emptyTextByProj());setMonthlySummary(emptyTextByProj());setAnnouncement("");setLeadership(INIT_LEADERSHIP);setMembers(INIT_MEMBERS);setConfirmClear(false);toast("Cleared!");}
+  function startNewYear(newLabel){
+    const snapshot={label:yearLabel,archivedOn:today(),projects,tasks,logs,updates,impactNotes,monthlySummary,announcement,leadership,members};
+    setArchives(prev=>[snapshot,...prev]);
+    setTasks(prev=>{const reset={};Object.keys(prev).forEach(pid=>{reset[pid]=prev[pid].map(t=>({...t,done:false,completedDate:""}));});return reset;});
+    setLogs([]);setUpdates(emptyByProj());setImpactNotes(emptyTextByProj());setMonthlySummary(emptyTextByProj());setAnnouncement("");
+    setYearLabel(newLabel);setConfirmNewYear(false);setNewYearLabelInput("");
+    toast("🎉 New year started — previous year archived!");
+  }
+  function exportData(){
+    const data={projects,tasks,logs,updates,impactNotes,monthlySummary,announcement,yearLabel,archives,leadership,members};
+    data.demoVersion=1;const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement("a");
+    a.href=url;a.download=`impact-demo-backup-${today().replace(/[,\s]/g,"-")}.json`;
+    a.click();URL.revokeObjectURL(url);
+    toast("⬇ Backup downloaded!");
+  }
+  function importData(e){
+    const file=e.target.files[0];if(!file)return;
+    const reader=new FileReader();
+    reader.onload=(ev)=>{
+      try{
+        const data=JSON.parse(ev.target.result);
+        if(data.demoVersion!==1 || !Array.isArray(data.logs) || !Array.isArray(data.projects) || !data.tasks) throw Error();
+        if(!window.confirm("Replace your demo data with this backup?"))return;
+        if(data.projects)setProjects(migrateProjects(data.projects));
+        if(data.tasks)setTasks(migrateKeyed(data.tasks,[]));
+        setLogs(data.logs);
+        if(data.updates)setUpdates(migrateKeyed(data.updates,[]));
+        if(data.impactNotes)setImpactNotes(migrateKeyed(data.impactNotes,""));
+        if(data.monthlySummary)setMonthlySummary(migrateKeyed(data.monthlySummary,""));
+        if(data.announcement!==undefined)setAnnouncement(data.announcement);
+        if(data.yearLabel)setYearLabel(data.yearLabel);
+        if(data.archives)setArchives(data.archives);
+        if(data.leadership)setLeadership(data.leadership);
+        if(data.members)setMembers(data.members);
+        toast("✓ Backup restored!");
+      }catch(err){toast("⚠️ Invalid backup file");}
+    };
+    reader.readAsText(file);
+    e.target.value="";
+  }
+  function downloadArchive(a){
+    const blob=new Blob([JSON.stringify({...a,demoVersion:1},null,2)],{type:"application/json"});
+    const url=URL.createObjectURL(blob);
+    const link=document.createElement("a");
+    link.href=url;link.download=`newhaven-hub-${a.label.replace(/[^a-z0-9]/gi,"-")}.json`;
+    link.click();URL.revokeObjectURL(url);
+  }
+  function restoreArchive(idx){
+    const a=archives[idx];
+    if(!window.confirm(`Restore "${a.label}" as the current year? This replaces what's currently showing (the current state will NOT be auto-archived — download a backup first if you want to keep it).`))return;
+    setProjects(a.projects);setTasks(a.tasks);setLogs(a.logs);setUpdates(a.updates);
+    setImpactNotes(a.impactNotes);setMonthlySummary(a.monthlySummary);setAnnouncement(a.announcement||"");
+    if(a.leadership)setLeadership(a.leadership);
+    if(a.members)setMembers(a.members);
+    setYearLabel(a.label);
+    setArchives(prev=>prev.filter((_,i)=>i!==idx));
+    toast(`↩ Restored ${a.label} as current year`);
+  }
+  function deleteArchive(idx){
+    if(!window.confirm("Remove this archived year permanently? This can't be undone (download it first if you want to keep a copy)."))return;
+    setArchives(prev=>prev.filter((_,i)=>i!==idx));
+    toast("Archive removed");
+  }
+  function autoGenerateSummary(pid){
+    const p=projects.find(x=>x.id===pid);
+    const pt=tasks[pid]||[];
+    const pLogs=logs.filter(l=>l.project===pid);
+    const totalHours=pLogs.reduce((s,l)=>s+parseFloat(l.hours||0),0);
+    const contributors=[...new Set(pLogs.map(l=>l.name))];
+    const doneCount=pt.filter(t=>t.done).length;
+    const openCount=pt.filter(t=>!t.done).length;
+    const draft=`This period, the ${p.name} team completed ${doneCount} task${doneCount!==1?"s":""} and logged ${totalHours.toFixed(1)} hours${contributors.length?` across ${contributors.length} contributor${contributors.length!==1?"s":""} (${contributors.join(", ")})`:""}. ${openCount} task${openCount!==1?"s are":" is"} still in progress.\n\nNext steps: \nBlockers: `;
+    setMonthlySummary(prev=>({...prev,[pid]:draft}));
+    toast("✨ Draft generated — edit as needed!");
+  }
+
+  const S={fontFamily:"'Inter',system-ui,sans-serif",background:"#f0f7ff",minHeight:"100vh",color:"#0f172a"};
+  const card={background:"#fff",border:"1px solid #bfdbfe",borderRadius:10,padding:16};
+  const btn=(c)=>({background:c,color:"#fff",border:"none",padding:"8px 16px",borderRadius:6,fontSize:13,fontWeight:600,cursor:"pointer"});
+  const ghost={background:"transparent",border:"1px solid #bfdbfe",color:"#0369a1",padding:"8px 10px",borderRadius:6,fontSize:12,cursor:"pointer"};
+  const inp={width:"100%",border:"1px solid #bfdbfe",borderRadius:6,padding:"8px 10px",fontSize:13,boxSizing:"border-box",outline:"none"};
+
+  return(
+    <div style={S}>
+      {viewingArchive&&(
+        <div style={{background:"#059669",color:"#fff",padding:"8px 16px",display:"flex",alignItems:"center",justifyContent:"center",gap:10,flexWrap:"wrap",fontSize:12,fontWeight:600}}>
+          <span>👁 Viewing archived year "{viewingArchive.label}" — read-only, changes here won't be saved</span>
+          <button onClick={exitViewingArchive} style={{background:"#fff",color:"#059669",border:"none",borderRadius:6,padding:"3px 10px",fontSize:11,fontWeight:700,cursor:"pointer"}}>← Back to current year</button>
+        </div>
+      )}
+      <div style={{background:"#0a1628",borderBottom:"1px solid #1e3a8a",padding:"12px 16px"}}>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:6,flexWrap:"wrap",rowGap:6}}>
+          <div>
+            <div style={{fontSize:9,letterSpacing:2,color:"#93c5fd",textTransform:"uppercase",fontWeight:700}}>Global Shapers Community</div>
+            <div style={{fontSize:16,fontWeight:800,color:"#fff"}}>New Haven Hub · {yearLabel}</div>
+            <div style={{fontSize:9,color:"#64748b",marginTop:1,display:"flex",alignItems:"center",gap:5}}>
+              <span>Built by Maryam Izzat, Impact Officer (2026–2027)</span>
+              <span style={{display:"flex",alignItems:"center",gap:3,color:"#93c5fd"}}>
+                <span style={{width:6,height:6,borderRadius:"50%",background:"currentColor"}}></span>
+                Demo Mode
+              </span>
+            </div>
+          </div>
+          <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+            <button onClick={exportData} style={{background:"none",border:"1px solid #374151",borderRadius:6,color:"#93c5fd",fontSize:11,padding:"4px 8px",cursor:"pointer"}}>⬇ Backup</button>
+            <label style={{background:"none",border:"1px solid #374151",borderRadius:6,color:"#93c5fd",fontSize:11,padding:"4px 8px",cursor:"pointer"}}>
+              ⬆ Restore
+              <input type="file" accept="application/json" onChange={importData} style={{display:"none"}}/>
+            </label>
+            <button onClick={()=>setConfirmNewYear(true)} style={{background:"none",border:"1px solid #374151",borderRadius:6,color:"#93c5fd",fontSize:11,padding:"4px 8px",cursor:"pointer"}}>🎉 New Year</button>
+            <button style={ghost} onClick={()=>{if(confirm("Discard demo changes and reload the sample records?")){localStorage.removeItem(STORE_KEY);location.reload();}}}>Reset demo</button>
+          </div>
+        </div>
+        <div style={{display:"flex",flexWrap:"wrap",gap:4,marginBottom:8,alignItems:"center"}}>
+          {!editingLeadership?(
+            <>
+              {leadership.map((l,i)=>(
+                <div key={l.role} style={{display:"flex",alignItems:"center",gap:3,fontSize:10,color:"#fff"}}>
+                  {i>0&&<span style={{color:"#93c5fd",marginRight:2}}>·</span>}
+                  <span style={{color:"#93c5fd"}}>{l.role}:</span>
+                  <span style={{fontWeight:700}}>{l.name}</span>
+                </div>
+              ))}
+              <button onClick={()=>{setLeadershipDraft(leadership.map(l=>({...l})));setEditingLeadership(true);}} style={{background:"rgba(255,255,255,0.1)",border:"1px solid #93c5fd",color:"#93c5fd",cursor:"pointer",fontSize:11,fontWeight:700,marginLeft:6,padding:"3px 10px",borderRadius:6}}>✏️ Edit Leadership</button>
+            </>
+          ):(
+            <div style={{display:"flex",flexDirection:"column",gap:6,width:"100%",background:"rgba(255,255,255,0.05)",padding:10,borderRadius:8}}>
+              <div style={{fontSize:11,fontWeight:700,color:"#93c5fd",marginBottom:2}}>Edit Leadership Names</div>
+              {leadershipDraft.map((l,i)=>(
+                <div key={l.role} style={{display:"flex",alignItems:"center",gap:6}}>
+                  <span style={{fontSize:10,color:"#93c5fd",width:110,flexShrink:0}}>{l.role}:</span>
+                  <input value={l.name} onChange={e=>setLeadershipDraft(prev=>prev.map((x,xi)=>xi===i?{...x,name:e.target.value}:x))} style={{...inp,padding:"4px 8px",fontSize:11,background:"rgba(255,255,255,0.1)",border:"1px solid rgba(255,255,255,0.2)",color:"#fff"}}/>
+                </div>
+              ))}
+              <div style={{display:"flex",gap:8,marginTop:2}}>
+                <button onClick={()=>{setLeadership(leadershipDraft);setEditingLeadership(false);toast("✓ Leadership updated!");}} style={{...btn("#3b82f6"),padding:"5px 12px",fontSize:11}}>Save</button>
+                <button onClick={()=>setEditingLeadership(false)} style={{background:"none",border:"1px solid #93c5fd",color:"#93c5fd",borderRadius:6,padding:"5px 12px",fontSize:11,cursor:"pointer"}}>Cancel</button>
+              </div>
+            </div>
+          )}
+        </div>
+        <div style={{display:"flex",gap:2,flexWrap:"wrap"}}>
+          {[["overview","🏠 Overview"],["log","✏️ Log Work"],["projects","📁 Projects"],["mytasks","✅ My Tasks"],["members","👥 Members"],["search","🔍 Search"]].map(([id,label])=>(
+            <button key={id} onClick={()=>setPage(id)} style={{padding:"6px 12px",background:page===id?"rgba(255,255,255,0.15)":"transparent",border:"none",borderRadius:6,color:page===id?"#fff":"#93c5fd",cursor:"pointer",fontSize:12,fontWeight:page===id?700:400}}>{label}</button>
+          ))}
+        </div>
+      </div>
+
+      <div style={{padding:14,maxWidth:1100,margin:"0 auto"}}>
+        {(announcement||editingAnnouncement)&&(
+          <div style={{background:"#1e3a8a",borderRadius:8,padding:"10px 14px",marginBottom:12,display:"flex",alignItems:"center",gap:10}}>
+            <span>📣</span>
+            {editingAnnouncement?(
+              <div style={{flex:1,display:"flex",gap:8,flexWrap:"wrap"}}>
+                <input value={announcementInput} onChange={e=>setAnnouncementInput(e.target.value)} placeholder="Type announcement..." style={{...inp,background:"rgba(255,255,255,0.1)",border:"1px solid rgba(255,255,255,0.2)",color:"#fff",flex:1,minWidth:140}}/>
+                <button onClick={()=>{setAnnouncement(announcementInput);setEditingAnnouncement(false);}} style={btn("#3b82f6")}>Post</button>
+                <button onClick={()=>{setEditingAnnouncement(false);setAnnouncementInput("");}} style={{...ghost,color:"#93c5fd",borderColor:"#93c5fd"}}>Cancel</button>
+              </div>
+            ):(
+              <>
+                <span style={{flex:1,fontSize:13,color:"#fff",fontWeight:500}}>{announcement}</span>
+                <button onClick={()=>{setAnnouncementInput(announcement);setEditingAnnouncement(true);}} style={{background:"none",border:"none",color:"#93c5fd",cursor:"pointer",fontSize:12}}>Edit</button>
+                <button onClick={()=>setAnnouncement("")} style={{background:"none",border:"none",color:"#93c5fd",cursor:"pointer",fontSize:16}}>✕</button>
+              </>
+            )}
+          </div>
+        )}
+        {!announcement&&!editingAnnouncement&&(
+          <button onClick={()=>setEditingAnnouncement(true)} style={{...ghost,marginBottom:12,fontSize:12}}>📣 Pin announcement</button>
+        )}
+
+        {page==="overview"&&(
+          <div>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:12,marginBottom:20}}>
+              {[["Projects",activeProjects.length,"#1e3a8a"],["Hours",logs.reduce((s,l)=>s+parseFloat(l.hours||0),0).toFixed(1)+"h","#0369a1"],["Entries",logs.length,"#0284c7"]].map(([label,val,color])=>(
+                <div key={label} style={{...card,textAlign:"center",padding:16}}>
+                  <div style={{fontSize:28,fontWeight:800,color}}>{val}</div>
+                  <div style={{fontSize:13,color:"#64748b",marginTop:2}}>{label}</div>
+                </div>
+              ))}
+            </div>
+            {(()=>{
+              const communityProjects=activeProjects.filter(p=>p.id!=="misc"&&p.id!=="leadership");
+              const internalProjects=activeProjects.filter(p=>p.id==="misc"||p.id==="leadership");
+              const renderCard=(p,internal)=>{
+                const pt=tasks[p.id]||[];const done=pt.filter(t=>t.done).length;
+                const phours=logs.filter(l=>l.project===p.id).reduce((s,l)=>s+parseFloat(l.hours||0),0);
+                const hi=pt.filter(t=>!t.done&&t.priority==="high").length;
+                return(
+                  <div key={p.id} style={{...card,padding:16,cursor:"pointer",...(internal?{background:"#f9fafb",border:"1px dashed #d1d5db"}:{})}} onClick={()=>{setSelectedProject(p.id);setPage("projects");setProjTab("tasks");}}>
+                    <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:10}}>
+                      <span style={{fontSize:22}}>{p.emoji}</span>
+                      <div style={{fontWeight:700,fontSize:15,flex:1,lineHeight:1.3,color:internal?"#4b5563":"#111"}}>{p.name}</div>
+                      <div style={{fontSize:13,color:"#64748b"}}>{phours.toFixed(1)}h</div>
+                    </div>
+                    <div style={{background:"#f0f7ff",borderRadius:4,height:5,marginBottom:10}}>
+                      <div style={{height:5,borderRadius:4,background:p.color,width:`${pt.length?(done/pt.length)*100:0}%`}}/>
+                    </div>
+                    <div style={{display:"flex",justifyContent:"space-between",fontSize:13,color:"#64748b"}}>
+                      <span>{done}/{pt.length} tasks</span>
+                      {hi>0&&<span style={{color:"#dc2626",fontWeight:600}}>🔴 {hi}</span>}
+                      <span>{p.members.length} members</span>
+                    </div>
+                  </div>
+                );
+              };
+              return(
+                <>
+                  <div style={{fontSize:13,fontWeight:700,color:"#1e3a8a",marginBottom:10,textTransform:"uppercase",letterSpacing:1}}>Community Projects</div>
+                  <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(280px,1fr))",gap:12,marginBottom:20}}>
+                    {communityProjects.map(p=>renderCard(p,false))}
+                  </div>
+                  {internalProjects.length>0&&(
+                    <>
+                      <div style={{fontSize:12,fontWeight:700,color:"#9ca3af",marginBottom:10,textTransform:"uppercase",letterSpacing:1}}>Internal</div>
+                      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(280px,1fr))",gap:12,marginBottom:20}}>
+                        {internalProjects.map(p=>renderCard(p,true))}
+                      </div>
+                    </>
+                  )}
+                </>
+              );
+            })()}
+            {archivedProjects.length>0&&(
+              <>
+                <div style={{fontSize:13,fontWeight:700,color:"#64748b",marginBottom:10,textTransform:"uppercase",letterSpacing:1}}>Archived</div>
+                {archivedProjects.map(p=>(
+                  <div key={p.id} style={{...card,padding:14,opacity:0.6,marginBottom:10,display:"flex",alignItems:"center",gap:10,cursor:"pointer"}} onClick={()=>{setSelectedProject(p.id);setPage("projects");}}>
+                    <span style={{fontSize:18}}>{p.emoji}</span><span style={{fontSize:15,fontWeight:600,flex:1}}>{p.name}</span>
+                    <span style={{fontSize:13,color:"#64748b"}}>Archived</span>
+                  </div>
+                ))}
+              </>
+            )}
+            {archives.length>0&&(
+              <>
+                <div style={{fontSize:11,fontWeight:700,color:"#64748b",marginBottom:8,marginTop:16,textTransform:"uppercase",letterSpacing:1}}>Past Years</div>
+                {archives.map((a,i)=>(
+                  <div key={i} style={{...card,marginBottom:8,display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+                    <span style={{fontSize:16}}>📦</span>
+                    <div style={{flex:1,minWidth:140}}>
+                      <div style={{fontSize:13,fontWeight:600}}>{a.label}</div>
+                      <div style={{fontSize:11,color:"#9ca3af"}}>Archived {a.archivedOn} · {a.logs.length} entries · {a.logs.reduce((s,l)=>s+parseFloat(l.hours||0),0).toFixed(1)}h logged</div>
+                    </div>
+                    <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+                      <button onClick={()=>viewArchive(i)} style={{...ghost,fontSize:11,borderColor:"#059669",color:"#059669"}}>👁 View</button>
+                      <button onClick={()=>downloadArchive(a)} style={{...ghost,fontSize:11}}>⬇ Download</button>
+                      <button onClick={()=>restoreArchive(i)} style={{...ghost,fontSize:11,borderColor:"#1e3a8a",color:"#1e3a8a"}}>↩ Restore</button>
+                      <button onClick={()=>deleteArchive(i)} style={{...ghost,fontSize:11,borderColor:"#dc2626",color:"#dc2626"}}>🗑</button>
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
+        )}
+
+        {page==="log"&&(
+          <div>
+            <div style={{fontSize:14,fontWeight:700,marginBottom:12,color:"#1e3a8a"}}>Log your contribution</div>
+            <div style={{...card,marginBottom:16}}>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:10}}>
+                <div><div style={{fontSize:11,color:"#64748b",marginBottom:4,fontWeight:600}}>Your name *</div>
+                  <select value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value,project:""}))} style={inp}>
+                    <option value="">Select...</option>{members.map(m=><option key={m}>{m}</option>)}
+                  </select></div>
+                <div><div style={{fontSize:11,color:"#64748b",marginBottom:4,fontWeight:600}}>Project *</div>
+                  <select value={form.project} onChange={e=>setForm(f=>({...f,project:e.target.value}))} style={inp}>
+                    <option value="">Select...</option>{projects.map(p=><option key={p.id} value={p.id}>{p.emoji} {p.name}</option>)}
+                  </select></div>
+                <div><div style={{fontSize:11,color:"#64748b",marginBottom:4,fontWeight:600}}>Hours *</div>
+                  <input type="number" value={form.hours} onChange={e=>setForm(f=>({...f,hours:e.target.value}))} placeholder="e.g. 2" style={inp}/></div>
+                <div><div style={{fontSize:11,color:"#64748b",marginBottom:4,fontWeight:600}}>Activity *</div>
+                  <select value={form.activity} onChange={e=>setForm(f=>({...f,activity:e.target.value}))} style={inp}>
+                    <option value="">Select...</option>{ACTIVITY_TYPES.map(a=><option key={a}>{a}</option>)}
+                  </select></div>
+              </div>
+              <div style={{marginBottom:12}}><div style={{fontSize:11,color:"#64748b",marginBottom:4,fontWeight:600}}>Notes (optional)</div>
+                <input value={form.note} onChange={e=>setForm(f=>({...f,note:e.target.value}))} placeholder="What did you work on?" style={inp}/></div>
+              <button onClick={submitLog} style={btn("#1e3a8a")}>Log contribution</button>
+            </div>
+            <div style={{fontSize:13,fontWeight:600,marginBottom:8,color:"#374151"}}>Recent entries</div>
+            {logs.length===0?(<div style={{color:"#9ca3af",fontSize:13,textAlign:"center",padding:"24px 0"}}>No contributions yet.</div>):logs.map(l=>{
+              const p=projects.find(x=>x.id===l.project);
+              return(<div key={l.id} style={{...card,marginBottom:8,display:"flex",alignItems:"center",gap:10,padding:"10px 12px"}}>
+                <div style={{width:30,height:30,borderRadius:"50%",background:mc(l.name),display:"flex",alignItems:"center",justifyContent:"center",fontSize:9,fontWeight:700,color:"#fff",flexShrink:0}}>{ini(l.name)}</div>
+                <div style={{flex:1,minWidth:0}}>
+                  <div style={{fontSize:12,fontWeight:600}}>{l.name} · {l.activity}</div>
+                  <div style={{fontSize:11,color:"#9ca3af"}}>{p?.emoji} {p?.name}{l.note?` · ${l.note}`:""}</div>
+                </div>
+                <div style={{textAlign:"right",flexShrink:0}}>
+                  <div style={{fontSize:15,fontWeight:700,color:p?.color}}>{l.hours}h</div>
+                  <div style={{fontSize:10,color:"#9ca3af"}}>{l.date}</div>
+                </div>
+              </div>);
+            })}
+          </div>
+        )}
+
+        {page==="projects"&&(
+          <div>
+            <div style={{marginBottom:12,overflowX:"auto"}}>
+              <div style={{display:"flex",gap:6,paddingBottom:4}}>
+                {projects.map(p=>(
+                  <button key={p.id} onClick={()=>{setSelectedProject(p.id);setAddingTask(false);setAddingMember(false);setProjTab("tasks");setFilterMember("all");}}
+                    style={{padding:"6px 12px",background:selectedProject===p.id?p.color:"#fff",border:`1px solid ${selectedProject===p.id?p.color:"#bfdbfe"}`,borderRadius:20,fontSize:12,fontWeight:selectedProject===p.id?700:400,color:selectedProject===p.id?"#fff":"#64748b",cursor:"pointer",whiteSpace:"nowrap",opacity:p.status==="archived"?0.5:1}}>
+                    {p.emoji} {p.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div style={{...card,marginBottom:12}}>
+              <div style={{display:"flex",alignItems:"flex-start",gap:10,marginBottom:10,flexWrap:"wrap"}}>
+                <span style={{fontSize:22}}>{proj.emoji}</span>
+                <div style={{flex:1}}>
+                  <div style={{fontSize:16,fontWeight:700}}>{proj.name}</div>
+                  <div style={{display:"flex",flexWrap:"wrap",gap:3,marginTop:4}}>
+                    {proj.members.map(m=>(<div key={m} title={m} style={{width:20,height:20,borderRadius:"50%",background:mc(m),border:"2px solid #fff",marginRight:-3,display:"flex",alignItems:"center",justifyContent:"center",fontSize:7,fontWeight:700,color:"#fff"}}>{ini(m)}</div>))}
+                    <span style={{marginLeft:8,fontSize:11,color:"#9ca3af",alignSelf:"center"}}>{proj.members.length}</span>
+                  </div>
+                </div>
+                <div style={{display:"flex",gap:6,alignItems:"center"}}>
+                  <div style={{fontSize:16,fontWeight:700,color:proj.color}}>{projLogs.reduce((s,l)=>s+parseFloat(l.hours||0),0).toFixed(1)}h</div>
+                  <button onClick={()=>archiveProject(selectedProject)} style={{...ghost,fontSize:11,padding:"4px 8px"}}>{proj.status==="archived"?"Unarchive":"Archive"}</button>
+                </div>
+              </div>
+              {!addingMember?(<button onClick={()=>setAddingMember(true)} style={{...ghost,fontSize:11}}>+ Add member</button>):(
+                <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+                  <select value={newMemberName} onChange={e=>setNewMemberName(e.target.value)} style={{...inp,flex:1,minWidth:140}}>
+                    <option value="">Select a member...</option>
+                    {members.filter(m=>!proj.members.includes(m)).map(m=><option key={m} value={m}>{m}</option>)}
+                  </select>
+                  <button onClick={()=>addMemberToProject(selectedProject)} style={btn(proj.color)}>Add</button>
+                  <button onClick={()=>{setAddingMember(false);setNewMemberName("");}} style={ghost}>Cancel</button>
+                </div>
+              )}
+            </div>
+            <div style={{display:"flex",gap:2,borderBottom:"1px solid #bfdbfe",marginBottom:12,overflowX:"auto"}}>
+              {["tasks","updates","impact","summary"].map(t=>(
+                <button key={t} onClick={()=>setProjTab(t)} style={{padding:"7px 12px",background:"transparent",border:"none",borderBottom:projTab===t?`2px solid ${proj.color}`:"2px solid transparent",color:projTab===t?proj.color:"#9ca3af",cursor:"pointer",fontSize:12,fontWeight:projTab===t?700:400,whiteSpace:"nowrap",marginBottom:-1}}>
+                  {t==="tasks"?"Tasks":t==="updates"?"Updates":t==="impact"?"Impact Notes":"Monthly Summary"}
+                </button>
+              ))}
+            </div>
+            {projTab==="tasks"&&(
+              <div>
+                <div style={{display:"flex",gap:6,marginBottom:10,flexWrap:"wrap",alignItems:"center"}}>
+                  <span style={{fontSize:11,color:"#64748b"}}>Filter:</span>
+                  <button onClick={()=>setFilterMember("all")} style={{fontSize:11,padding:"3px 8px",borderRadius:10,border:"1px solid #bfdbfe",background:filterMember==="all"?"#1e3a8a":"transparent",color:filterMember==="all"?"#fff":"#64748b",cursor:"pointer"}}>All</button>
+                  {proj.members.map(m=>(<button key={m} onClick={()=>setFilterMember(filterMember===m?"all":m)} style={{fontSize:11,padding:"3px 8px",borderRadius:10,border:"1px solid #bfdbfe",background:filterMember===m?mc(m):"transparent",color:filterMember===m?"#fff":"#64748b",cursor:"pointer"}}>{m}</button>))}
+                </div>
+                <div style={card}>
+                  {addingTask?(
+                    <div style={{marginBottom:14,background:"#f0f7ff",borderRadius:8,padding:12}}>
+                      <input value={newTask.text} onChange={e=>setNewTask(t=>({...t,text:e.target.value}))} placeholder="Task title *" style={{...inp,marginBottom:8}}/>
+                      <input value={newTask.description} onChange={e=>setNewTask(t=>({...t,description:e.target.value}))} placeholder="Description (optional)" style={{...inp,marginBottom:8}}/>
+                      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:8}}>
+                        <select value={newTask.assignee} onChange={e=>setNewTask(t=>({...t,assignee:e.target.value}))} style={inp}>
+                          <option value="">Assigned to...</option>{proj.members.map(m=><option key={m}>{m}</option>)}
+                        </select>
+                        <select value={newTask.priority} onChange={e=>setNewTask(t=>({...t,priority:e.target.value}))} style={inp}>
+                          <option value="high">🔴 High</option><option value="medium">🟡 Medium</option><option value="low">🟢 Low</option>
+                        </select>
+                      </div>
+                      <div style={{marginBottom:10}}>
+                        <div style={{fontSize:11,color:"#64748b",marginBottom:4}}>Due date (optional)</div>
+                        <input type="date" value={newTask.dueDate||""} onChange={e=>setNewTask(t=>({...t,dueDate:e.target.value}))} style={inp}/>
+                      </div>
+                      <div style={{display:"flex",gap:8}}>
+                        <button onClick={()=>addTask(selectedProject)} style={btn(proj.color)}>Add task</button>
+                        <button onClick={()=>{setAddingTask(false);setNewTask({text:"",description:"",assignee:"",priority:"medium",dueDate:""});}} style={ghost}>Cancel</button>
+                      </div>
+                    </div>
+                  ):(<button onClick={()=>setAddingTask(true)} style={{...btn(proj.color),width:"100%",marginBottom:14,fontSize:14}}>+ Add Task</button>)}
+                  {projTasks.length===0&&<div style={{color:"#9ca3af",fontSize:13,textAlign:"center",padding:"16px 0"}}>No tasks yet.</div>}
+                  {projTasks.map(t=>(
+                    <div key={t.id} style={{display:"flex",alignItems:"flex-start",gap:10,padding:"10px 0",borderBottom:"1px solid #f0f7ff"}}>
+                      <span onClick={()=>t.done?toggleTask(selectedProject,t.id):openCompleteTask(selectedProject,t.id,t.text,t.assignee)} style={{fontSize:16,flexShrink:0,marginTop:1,cursor:"pointer"}}>{t.done?"✅":"⬜"}</span>
+                      <div style={{flex:1}}>
+                        <div style={{fontSize:13,fontWeight:500,color:t.done?"#9ca3af":"#111",textDecoration:t.done?"line-through":"none"}}>{t.text}</div>
+                        {t.description&&<div style={{fontSize:11,color:"#64748b",marginTop:2}}>{t.description}</div>}
+                        <div style={{display:"flex",gap:8,marginTop:3,flexWrap:"wrap",alignItems:"center"}}>
+                          {t.assignee&&<span style={{fontSize:11,color:"#64748b"}}>→ {t.assignee}</span>}
+                          {t.priority&&<span style={{fontSize:11}}>{PRIORITY[t.priority]?.label}</span>}
+                          {t.dueDate&&!t.done&&<span style={{fontSize:11,color:"#d97706",fontWeight:600}}>📅 Due {new Date(t.dueDate+"T00:00").toLocaleDateString("en-US",{month:"short",day:"numeric"})}</span>}
+                          {t.done&&t.completedDate&&<span style={{fontSize:11,color:"#059669",fontWeight:600}}>Completed {t.completedDate}</span>}
+                        </div>
+                      </div>
+                      <button onClick={()=>setConfirmDelete({pid:selectedProject,tid:t.id,text:t.text})} style={{background:"none",border:"none",color:"#fca5a5",cursor:"pointer",fontSize:12,padding:"0 4px",flexShrink:0}}>🗑</button>
+                    </div>
+                  ))}
+                </div>
+                {projLogs.length>0&&(
+                  <div style={{...card,marginTop:12}}>
+                    <div style={{fontSize:11,fontWeight:700,color:"#1e3a8a",textTransform:"uppercase",letterSpacing:1,marginBottom:10}}>Hours logged</div>
+                    {Object.entries(projLogs.reduce((acc,l)=>{acc[l.name]=(acc[l.name]||0)+parseFloat(l.hours||0);return acc;},{})).sort((a,b)=>b[1]-a[1]).map(([name,hours])=>{
+                      const maxH=Math.max(...Object.values(projLogs.reduce((a,l)=>{a[l.name]=(a[l.name]||0)+parseFloat(l.hours||0);return a;},{})));
+                      return(<div key={name} style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}>
+                        <div style={{width:24,height:24,borderRadius:"50%",background:mc(name),display:"flex",alignItems:"center",justifyContent:"center",fontSize:8,fontWeight:700,color:"#fff"}}>{ini(name)}</div>
+                        <div style={{flex:1}}>
+                          <div style={{display:"flex",justifyContent:"space-between",marginBottom:2}}><span style={{fontSize:12,fontWeight:600}}>{name}</span><span style={{fontSize:12,fontWeight:700,color:proj.color}}>{hours.toFixed(1)}h</span></div>
+                          <div style={{background:"#f0f7ff",borderRadius:3,height:4}}><div style={{height:4,borderRadius:3,background:proj.color,width:`${(hours/maxH)*100}%`}}/></div>
+                        </div>
+                      </div>);
+                    })}
+                    <div style={{fontSize:10,fontWeight:700,color:"#9ca3af",textTransform:"uppercase",letterSpacing:1,marginTop:14,marginBottom:8,borderTop:"1px solid #f0f7ff",paddingTop:10}}>Individual entries (tap 🗑 to remove a stray one)</div>
+                    {projLogs.slice().sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).map((l,i)=>(
+                      <div key={l.id||i} style={{display:"flex",alignItems:"center",gap:8,padding:"5px 0",borderBottom:"1px solid #f9fafb"}}>
+                        <span style={{fontSize:11,flex:1}}>{l.name} · {l.activity}{l.note?` · ${l.note}`:""}</span>
+                        <span style={{fontSize:11,fontWeight:600,color:"#64748b"}}>{l.hours}h</span>
+                        <span style={{fontSize:10,color:"#9ca3af"}}>{l.date}</span>
+                        <button onClick={()=>deleteLogEntry(l)} style={{background:"none",border:"none",color:"#fca5a5",cursor:"pointer",fontSize:11,padding:"0 4px"}}>🗑</button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            {projTab==="updates"&&(
+              <div>
+                {!addingUpdate?(<button onClick={()=>setAddingUpdate(true)} style={{...ghost,marginBottom:12,width:"100%",textAlign:"center"}}>+ Post update</button>):(
+                  <div style={{...card,marginBottom:12}}>
+                    <select value={newUpdate.author} onChange={e=>setNewUpdate(u=>({...u,author:e.target.value}))} style={{...inp,marginBottom:8}}>
+                      <option value="">Your name...</option>{proj.members.map(m=><option key={m}>{m}</option>)}
+                    </select>
+                    <textarea value={newUpdate.text} onChange={e=>setNewUpdate(u=>({...u,text:e.target.value}))} placeholder="What's the update?" rows={3} style={{...inp,resize:"none",marginBottom:8}}/>
+                    <div style={{display:"flex",gap:8}}>
+                      <button onClick={()=>addUpdate(selectedProject)} style={btn(proj.color)}>Post</button>
+                      <button onClick={()=>{setAddingUpdate(false);setNewUpdate({author:"",text:""});}} style={ghost}>Cancel</button>
+                    </div>
+                  </div>
+                )}
+                {(updates[selectedProject]||[]).length===0?(<div style={{color:"#9ca3af",fontSize:13,textAlign:"center",padding:"24px 0"}}>No updates yet.</div>):(updates[selectedProject]||[]).map(u=>(
+                  <div key={u.id} style={{...card,marginBottom:8}}>
+                    <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}>
+                      <div style={{width:24,height:24,borderRadius:"50%",background:mc(u.author),display:"flex",alignItems:"center",justifyContent:"center",fontSize:8,fontWeight:700,color:"#fff"}}>{ini(u.author)}</div>
+                      <span style={{fontSize:13,fontWeight:600}}>{u.author}</span>
+                      <span style={{fontSize:11,color:"#9ca3af",marginLeft:"auto"}}>{u.date}</span>
+                    </div>
+                    <div style={{fontSize:13,color:"#374151",lineHeight:1.6}}>{u.text}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {projTab==="impact"&&(
+              <div style={card}>
+                <div style={{fontSize:11,fontWeight:700,color:"#1e3a8a",textTransform:"uppercase",letterSpacing:1,marginBottom:8}}>Impact Story & Notes</div>
+                <textarea value={impactNotes[selectedProject]||""} onChange={e=>setImpactNotes(prev=>({...prev,[selectedProject]:e.target.value}))} placeholder="What real-world change is this project creating?" rows={7} style={{...inp,resize:"vertical",lineHeight:1.7}}/>
+                <div style={{marginTop:10,background:"#f0f7ff",borderRadius:6,padding:10}}>
+                  {["What problem does this address in New Haven?","Who specifically benefited?","What wouldn't have happened without this?","What surprised you about the impact?"].map(q=>(<div key={q} style={{fontSize:11,color:"#9ca3af",padding:"2px 0"}}>→ {q}</div>))}
+                </div>
+              </div>
+            )}
+            {projTab==="summary"&&(
+              <div style={card}>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+                  <div style={{fontSize:11,fontWeight:700,color:"#1e3a8a",textTransform:"uppercase",letterSpacing:1}}>Monthly Summary</div>
+                  <button onClick={()=>autoGenerateSummary(selectedProject)} style={{...ghost,fontSize:11,padding:"4px 8px"}}>✨ Auto-generate draft</button>
+                </div>
+                <textarea value={monthlySummary[selectedProject]||""} onChange={e=>setMonthlySummary(prev=>({...prev,[selectedProject]:e.target.value}))} placeholder="This month we accomplished... Next steps are... Blockers include..." rows={7} style={{...inp,resize:"vertical",lineHeight:1.7}}/>
+              </div>
+            )}
+          </div>
+        )}
+
+        {page==="mytasks"&&(
+          <div>
+            <div style={{fontSize:14,fontWeight:700,marginBottom:12,color:"#1e3a8a"}}>My Tasks</div>
+            <div style={{...card,marginBottom:14}}>
+              <div style={{fontSize:11,color:"#64748b",fontWeight:600,marginBottom:8}}>Who are you?</div>
+              <select value={myTasksMember} onChange={e=>setMyTasksMember(e.target.value)} style={inp}>
+                <option value="">Select your name...</option>{members.map(m=><option key={m}>{m}</option>)}
+              </select>
+            </div>
+            {myTasksMember&&(()=>{
+              const mine=projects.flatMap(p=>(tasks[p.id]||[]).filter(t=>t.assignee===myTasksMember).map(t=>({...t,p})));
+              const openT=mine.filter(t=>!t.done);
+              const doneT=mine.filter(t=>t.done);
+              return(
+                <div>
+                  <div style={{fontSize:11,fontWeight:700,color:"#64748b",textTransform:"uppercase",letterSpacing:1,marginBottom:8}}>To Do ({openT.length})</div>
+                  {openT.length===0?(<div style={{color:"#9ca3af",fontSize:13,textAlign:"center",padding:"12px 0",marginBottom:12}}>Nothing pending — nice work!</div>):openT.map(t=>(
+                    <div key={t.p.id+"-"+t.id} style={{...card,marginBottom:8,display:"flex",alignItems:"flex-start",gap:10}}>
+                      <span onClick={()=>openCompleteTask(t.p.id,t.id,t.text,t.assignee)} style={{fontSize:16,cursor:"pointer"}}>⬜</span>
+                      <div style={{flex:1}}>
+                        <div style={{fontSize:13,fontWeight:500}}>{t.text}</div>
+                        <div style={{display:"flex",gap:8,marginTop:3,flexWrap:"wrap",alignItems:"center"}}>
+                          <span style={{fontSize:11,padding:"1px 6px",borderRadius:8,background:`${t.p.color}18`,color:t.p.color,fontWeight:600}}>{t.p.emoji} {t.p.name}</span>
+                          {t.priority&&<span style={{fontSize:11}}>{PRIORITY[t.priority]?.label}</span>}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                  <div style={{fontSize:11,fontWeight:700,color:"#64748b",textTransform:"uppercase",letterSpacing:1,marginBottom:8,marginTop:16}}>Completed ({doneT.length})</div>
+                  {doneT.length===0?(<div style={{color:"#9ca3af",fontSize:13,textAlign:"center",padding:"12px 0"}}>No completed tasks yet.</div>):doneT.map(t=>(
+                    <div key={t.p.id+"-"+t.id} style={{...card,marginBottom:8,display:"flex",alignItems:"flex-start",gap:10,opacity:0.7}}>
+                      <span style={{fontSize:16}}>✅</span>
+                      <div style={{flex:1}}>
+                        <div style={{fontSize:13,textDecoration:"line-through",color:"#9ca3af"}}>{t.text}</div>
+                        <div style={{display:"flex",gap:8,marginTop:3,flexWrap:"wrap",alignItems:"center"}}>
+                          <span style={{fontSize:11,padding:"1px 6px",borderRadius:8,background:`${t.p.color}18`,color:t.p.color,fontWeight:600}}>{t.p.emoji} {t.p.name}</span>
+                          {t.completedDate&&<span style={{fontSize:11,color:"#059669"}}>✅ {t.completedDate}</span>}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
+          </div>
+        )}
+
+        {page==="search"&&(
+          <div>
+            <div style={{fontSize:14,fontWeight:700,marginBottom:12,color:"#1e3a8a"}}>Search</div>
+            <input value={searchQuery} onChange={e=>setSearchQuery(e.target.value)} placeholder="Search tasks or members..." style={{...inp,marginBottom:16}}/>
+            {searchQuery.trim()===""?(
+              <div style={{color:"#9ca3af",fontSize:13,textAlign:"center",padding:"24px 0"}}>Start typing to search tasks and members.</div>
+            ):(()=>{
+              const q=searchQuery.toLowerCase();
+              const matchMembers=members.filter(m=>m.toLowerCase().includes(q));
+              const matchTasks=projects.flatMap(p=>(tasks[p.id]||[]).filter(t=>t.text.toLowerCase().includes(q)).map(t=>({...t,p})));
+              return(
+                <div>
+                  {matchMembers.length>0&&(
+                    <div style={{marginBottom:16}}>
+                      <div style={{fontSize:11,fontWeight:700,color:"#64748b",textTransform:"uppercase",letterSpacing:1,marginBottom:8}}>Members</div>
+                      {matchMembers.map(m=>(
+                        <div key={m} style={{...card,marginBottom:8,display:"flex",alignItems:"center",gap:10,cursor:"pointer"}} onClick={()=>{setGlobalMember(m);setPage("members");}}>
+                          <div style={{width:30,height:30,borderRadius:"50%",background:mc(m),display:"flex",alignItems:"center",justifyContent:"center",fontSize:10,fontWeight:700,color:"#fff"}}>{ini(m)}</div>
+                          <span style={{fontSize:13,fontWeight:600}}>{m}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div>
+                    <div style={{fontSize:11,fontWeight:700,color:"#64748b",textTransform:"uppercase",letterSpacing:1,marginBottom:8}}>Tasks</div>
+                    {matchTasks.length===0?(<div style={{color:"#9ca3af",fontSize:13,textAlign:"center",padding:"16px 0"}}>No matching tasks.</div>):matchTasks.map(t=>(
+                      <div key={t.p.id+"-"+t.id} style={{...card,marginBottom:8,cursor:"pointer"}} onClick={()=>{setSelectedProject(t.p.id);setPage("projects");setProjTab("tasks");}}>
+                        <div style={{fontSize:13,fontWeight:600,color:t.done?"#9ca3af":"#111",textDecoration:t.done?"line-through":"none"}}>{t.text}</div>
+                        <div style={{fontSize:11,color:"#64748b",marginTop:4}}>{t.p.emoji} {t.p.name}{t.assignee?` · → ${t.assignee}`:""}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        )}
+
+        {page==="members"&&(
+          <div>
+            <div style={{fontSize:14,fontWeight:700,marginBottom:12,color:"#1e3a8a"}}>Member View</div>
+            <div style={{...card,marginBottom:14}}>
+              <div style={{fontSize:11,color:"#64748b",fontWeight:600,marginBottom:8}}>Search member</div>
+              <select value={globalMember} onChange={e=>setGlobalMember(e.target.value)} style={inp}>
+                <option value="all">— All Members —</option>
+                {members.map(m=><option key={m} value={m}>{m}</option>)}
+              </select>
+              {globalMember!=="all"&&(<button onClick={()=>setGlobalMember("all")} style={{marginTop:8,fontSize:11,color:"#0369a1",background:"none",border:"none",cursor:"pointer",padding:0}}>← Back to all</button>)}
+            </div>
+            <div style={{...card,marginBottom:14}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:addingHubMember?10:0}}>
+                <div style={{fontSize:11,color:"#64748b",fontWeight:600}}>Hub roster ({members.length})</div>
+                {!addingHubMember&&<button onClick={()=>setAddingHubMember(true)} style={ghost}>+ Add new member</button>}
+              </div>
+              {addingHubMember&&(
+                <div>
+                  <input value={newMemberInput} onChange={e=>setNewMemberInput(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")addNewHubMember();}} placeholder="Full name" style={{...inp,marginBottom:8}} autoFocus/>
+                  <div style={{display:"flex",gap:8}}>
+                    <button onClick={addNewHubMember} style={btn("#1e3a8a")}>Add to hub</button>
+                    <button onClick={()=>{setAddingHubMember(false);setNewMemberInput("");}} style={ghost}>Cancel</button>
+                  </div>
+                </div>
+              )}
+              {!addingHubMember&&(
+                <div style={{display:"flex",flexWrap:"wrap",gap:6,marginTop:10}}>
+                  {members.map(m=>(
+                    <span key={m} style={{display:"inline-flex",alignItems:"center",gap:5,fontSize:11,background:"#f0f7ff",padding:"3px 4px 3px 8px",borderRadius:12}}>
+                      {m}
+                      <button onClick={()=>removeHubMember(m)} style={{background:"none",border:"none",cursor:"pointer",color:"#dc2626",fontSize:11,padding:"0 4px",lineHeight:1}}>✕</button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+            {globalMember!=="all"&&(()=>{
+              const memberLogs=logs.filter(l=>l.name===globalMember);
+              const totalHours=memberLogs.reduce((s,l)=>s+parseFloat(l.hours||0),0);
+              const memberTasks=projects.flatMap(p=>(tasks[p.id]||[]).filter(t=>t.assignee===globalMember&&t.done).map(t=>({...t,projectId:p.id,projectName:p.name,projectEmoji:p.emoji,projectColor:p.color})));
+              const allAssigned=projects.reduce((acc,p)=>acc+(tasks[p.id]||[]).filter(t=>t.assignee===globalMember).length,0);
+              return(
+                <div>
+                  <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:10,marginBottom:14}}>
+                    {[["Total Hours",totalHours.toFixed(1)+"h",mc(globalMember)],["Assigned",allAssigned,"#1e3a8a"],["Completed",memberTasks.length,"#059669"]].map(([label,val,color])=>(
+                      <div key={label} style={{...card,textAlign:"center",padding:12}}><div style={{fontSize:22,fontWeight:800,color}}>{val}</div><div style={{fontSize:11,color:"#64748b"}}>{label}</div></div>
+                    ))}
+                  </div>
+                  {memberLogs.length>0&&(
+                    <div style={{...card,marginBottom:14}}>
+                      <div style={{fontSize:11,fontWeight:700,color:"#1e3a8a",textTransform:"uppercase",letterSpacing:1,marginBottom:10}}>Hours by Project</div>
+                      {projects.map(p=>{const h=memberLogs.filter(l=>l.project===p.id).reduce((s,l)=>s+parseFloat(l.hours||0),0);if(!h)return null;return(
+                        <div key={p.id} style={{display:"flex",alignItems:"center",gap:10,marginBottom:8}}>
+                          <span style={{fontSize:14}}>{p.emoji}</span>
+                          <div style={{flex:1}}>
+                            <div style={{display:"flex",justifyContent:"space-between",marginBottom:2}}><span style={{fontSize:12,fontWeight:600}}>{p.name}</span><span style={{fontSize:12,fontWeight:700,color:p.color}}>{h.toFixed(1)}h</span></div>
+                            <div style={{background:"#f0f7ff",borderRadius:3,height:4}}><div style={{height:4,borderRadius:3,background:p.color,width:`${totalHours?(h/totalHours)*100:0}%`}}/></div>
+                          </div>
+                        </div>
+                      );})}
+                    </div>
+                  )}
+                  <div style={card}>
+                    <div style={{fontSize:11,fontWeight:700,color:"#1e3a8a",textTransform:"uppercase",letterSpacing:1,marginBottom:10}}>Completed Tasks</div>
+                    {memberTasks.length===0?(<div style={{color:"#9ca3af",fontSize:13,textAlign:"center",padding:"16px 0"}}>No completed tasks yet.</div>):memberTasks.map(t=>(
+                      <div key={t.id+t.projectId} style={{display:"flex",alignItems:"flex-start",gap:10,padding:"8px 0",borderBottom:"1px solid #f0f7ff"}}>
+                        <span style={{fontSize:14,flexShrink:0}}>✅</span>
+                        <div style={{flex:1}}>
+                          <div style={{fontSize:13,color:"#9ca3af",textDecoration:"line-through"}}>{t.text}</div>
+                          <div style={{display:"flex",gap:6,marginTop:2,flexWrap:"wrap"}}>
+                            <span style={{fontSize:10,padding:"1px 6px",borderRadius:8,background:`${t.projectColor}18`,color:t.projectColor,fontWeight:600}}>{t.projectEmoji} {t.projectName}</span>
+                            {t.completedDate&&<span style={{fontSize:10,color:"#059669"}}>✅ {t.completedDate}</span>}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+            {globalMember==="all"&&(
+              <div>
+                {memberStats.length===0?(<div style={{color:"#9ca3af",fontSize:13,textAlign:"center",padding:"40px 0"}}>No contributions logged yet.</div>):memberStats.map(m=>(
+                  <div key={m.name} style={{...card,marginBottom:10,display:"flex",alignItems:"center",gap:12,cursor:"pointer"}} onClick={()=>setGlobalMember(m.name)}>
+                    <div style={{width:38,height:38,borderRadius:"50%",background:mc(m.name),display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:700,color:"#fff",flexShrink:0}}>{ini(m.name)}</div>
+                    <div style={{flex:1}}>
+                      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:4}}><div style={{fontSize:14,fontWeight:600}}>{m.name}</div><div style={{fontSize:17,fontWeight:700,color:mc(m.name)}}>{m.hours.toFixed(1)}h</div></div>
+                      <div style={{display:"flex",gap:4,flexWrap:"wrap",marginBottom:6}}>
+                        {m.projects.map(pid=>{const p=projects.find(x=>x.id===pid);return <span key={pid} style={{fontSize:10,padding:"2px 6px",borderRadius:10,background:`${p?.color}18`,color:p?.color,fontWeight:600}}>{p?.emoji} {p?.name}</span>;})}
+                      </div>
+                      <div style={{background:"#f0f7ff",borderRadius:3,height:4}}><div style={{height:4,borderRadius:3,background:mc(m.name),width:`${(m.hours/maxMemberHours)*100}%`}}/></div>
+                      <div style={{fontSize:11,color:"#9ca3af",marginTop:2}}>{m.entries} entries · tap to see details</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {confirmNewYear&&(
+        <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:1000,padding:16}}>
+          <div style={{background:"#fff",borderRadius:12,padding:24,maxWidth:340,width:"100%"}}>
+            <div style={{fontSize:18,marginBottom:8}}>🎉</div>
+            <div style={{fontSize:15,fontWeight:700,marginBottom:6}}>Start a new year?</div>
+            <div style={{fontSize:13,color:"#6b7280",marginBottom:16,lineHeight:1.5}}>This will archive all current tasks, hours, and updates as "{yearLabel}" (viewable and downloadable anytime under Past Years), then reset the tracker for the new year. Projects and members stay the same.</div>
+            <div style={{marginBottom:16}}>
+              <div style={{fontSize:11,color:"#64748b",marginBottom:4,fontWeight:600}}>New year label</div>
+              <input value={newYearLabelInput} onChange={e=>setNewYearLabelInput(e.target.value)} placeholder="e.g. 2027–2028" style={inp}/>
+              {newYearLabelInput.trim()&&newYearLabelInput.trim()===yearLabel&&(
+                <div style={{fontSize:12,color:"#dc2626",fontWeight:600,marginTop:6}}>⚠️ This is the same as your current year label — please enter a different one to avoid confusing duplicate archives.</div>
+              )}
+            </div>
+            <div style={{display:"flex",gap:8}}>
+              <button disabled={!newYearLabelInput.trim()||newYearLabelInput.trim()===yearLabel} onClick={()=>startNewYear(newYearLabelInput.trim())} style={{flex:1,...btn("#1e3a8a"),opacity:(!newYearLabelInput.trim()||newYearLabelInput.trim()===yearLabel)?0.5:1,cursor:(!newYearLabelInput.trim()||newYearLabelInput.trim()===yearLabel)?"not-allowed":"pointer"}}>Start new year</button>
+              <button onClick={()=>{setConfirmNewYear(false);setNewYearLabelInput("");}} style={{flex:1,background:"#f3f4f6",color:"#374151",border:"none",borderRadius:6,padding:"9px 0",fontSize:13,fontWeight:600,cursor:"pointer"}}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {completingTask&&(
+        <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:1000,padding:16}}>
+          <div style={{background:"#fff",borderRadius:12,padding:24,maxWidth:360,width:"100%"}}>
+            <div style={{fontSize:18,marginBottom:8}}>✅</div>
+            <div style={{fontSize:15,fontWeight:700,marginBottom:4}}>Mark task complete</div>
+            <div style={{fontSize:13,color:"#6b7280",marginBottom:16,lineHeight:1.4}}>"{completingTask.text}"</div>
+            <div style={{marginBottom:10}}>
+              <div style={{fontSize:11,color:"#64748b",marginBottom:4,fontWeight:600}}>Completed by *</div>
+              <select value={completeForm.name} onChange={e=>setCompleteForm(f=>({...f,name:e.target.value}))} style={inp}>
+                <option value="">Select...</option>{members.map(m=><option key={m}>{m}</option>)}
+              </select>
+            </div>
+            <div style={{marginBottom:10}}>
+              <div style={{fontSize:11,color:"#64748b",marginBottom:4,fontWeight:600}}>Hours spent *</div>
+              <input type="number" value={completeForm.hours} onChange={e=>setCompleteForm(f=>({...f,hours:e.target.value}))} placeholder="e.g. 2" style={inp}/>
+            </div>
+            <div style={{marginBottom:10}}>
+              <div style={{fontSize:11,color:"#64748b",marginBottom:4,fontWeight:600}}>Activity type *</div>
+              <select value={completeForm.activity} onChange={e=>setCompleteForm(f=>({...f,activity:e.target.value}))} style={inp}>
+                <option value="">Select...</option>{ACTIVITY_TYPES.map(a=><option key={a}>{a}</option>)}
+              </select>
+            </div>
+            <div style={{marginBottom:16}}>
+              <div style={{fontSize:11,color:"#64748b",marginBottom:4,fontWeight:600}}>Notes (optional)</div>
+              <input value={completeForm.note} onChange={e=>setCompleteForm(f=>({...f,note:e.target.value}))} placeholder="Anything to add?" style={inp}/>
+            </div>
+            <div style={{display:"flex",gap:8}}>
+              <button onClick={submitCompleteTask} style={{flex:1,...btn("#059669")}}>✓ Complete & log hours</button>
+              <button onClick={()=>{setCompletingTask(null);setCompleteForm({name:"",hours:"",activity:"",note:""});}} style={{flex:1,background:"#f3f4f6",color:"#374151",border:"none",borderRadius:6,padding:"9px 0",fontSize:13,fontWeight:600,cursor:"pointer"}}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {confirmDelete&&(
+        <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:1000,padding:16}}>
+          <div style={{background:"#fff",borderRadius:12,padding:24,maxWidth:300,width:"100%"}}>
+            <div style={{fontSize:18,marginBottom:8}}>🗑</div>
+            <div style={{fontSize:15,fontWeight:700,marginBottom:6}}>Delete this task?</div>
+            <div style={{fontSize:13,color:"#6b7280",marginBottom:20,lineHeight:1.5}}>"{confirmDelete.text}"<br/>This cannot be undone.</div>
+            <div style={{display:"flex",gap:8}}>
+              <button onClick={()=>deleteTask(confirmDelete.pid,confirmDelete.tid)} style={{flex:1,...btn("#dc2626")}}>Yes, delete</button>
+              <button onClick={()=>setConfirmDelete(null)} style={{flex:1,background:"#f3f4f6",color:"#374151",border:"none",borderRadius:6,padding:"9px 0",fontSize:13,fontWeight:600,cursor:"pointer"}}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {confirmClear&&(
+        <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:1000,padding:16}}>
+          <div style={{background:"#fff",borderRadius:12,padding:24,maxWidth:300,width:"100%"}}>
+            <div style={{fontSize:18,marginBottom:8}}>⚠️</div>
+            <div style={{fontSize:15,fontWeight:700,marginBottom:6}}>Clear all data?</div>
+            <div style={{fontSize:13,color:"#6b7280",marginBottom:20,lineHeight:1.5}}>This will delete everything. Cannot be undone.</div>
+            <div style={{display:"flex",gap:8}}>
+              <button onClick={clearAllData} style={{flex:1,...btn("#dc2626")}}>Yes, clear all</button>
+              <button onClick={()=>setConfirmClear(false)} style={{flex:1,background:"#f3f4f6",color:"#374151",border:"none",borderRadius:6,padding:"9px 0",fontSize:13,fontWeight:600,cursor:"pointer"}}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {toasted&&(
+        <div style={{position:"fixed",bottom:20,left:"50%",transform:"translateX(-50%)",background:"#1e3a8a",color:"#fff",padding:"10px 20px",borderRadius:8,fontSize:13,fontWeight:600,zIndex:999,whiteSpace:"nowrap"}}>{toasted}</div>
+      )}
+    </div>
+  );
+}
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>

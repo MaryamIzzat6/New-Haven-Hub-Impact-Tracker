@@ -2,6 +2,8 @@
 
 How do you keep track of multiple community projects, volunteer contributions, and individual responsibilities when everyone is working on different initiatives?
 
+**[View Interactive Dashboard](https://maryamizzat6.github.io/New-Haven-Hub-Impact-Tracker/)**
+
 As Impact Officer at the New Haven Hub of the World Economic Forum's Global Shapers Community, I built an interactive dashboard to help our 30+ members manage projects, track volunteer hours, and document our collective impact.
 
 ## Why I Built It
